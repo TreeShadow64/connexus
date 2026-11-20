@@ -185,6 +185,7 @@ _CM_SCPD = (
 class DlnaMediaServer:
     def __init__(self, root, friendly_name=None):
         self.root = Path(root).resolve()
+        self._update_id = int(time.time()) % 2000000000     # cambia a ogni avvio: la TV scarta l'elenco in cache
         self.friendly_name = friendly_name or f"Connexus - {self.root.name or 'Condivisa'}"
         self.udn = "uuid:" + str(uuid_lib.uuid5(uuid_lib.NAMESPACE_DNS, str(self.root)))
         self._running = False
@@ -299,10 +300,31 @@ class DlnaMediaServer:
         self._httpd = ThreadingHTTPServer(("0.0.0.0", HTTP_PORT), Handler)
         threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
 
+    def _resolve_rel(self, rel_path):
+        """Percorso del file dentro la cartella condivisa. La TV ricorda l'elenco della condivisione
+        precedente (altra cartella radice) e chiede 'Per la TV/Da guardare/x.mp4' mentre ora la radice
+        e' proprio 'Da guardare': si prova togliendo i livelli iniziali, e infine cercando per nome."""
+        candidate = (self.root / rel_path).resolve()
+        if candidate.is_file():
+            return candidate
+        parts = [p for p in re.split(r"[\/]+", rel_path) if p]
+        for i in range(1, len(parts)):
+            candidate = (self.root / Path(*parts[i:])).resolve()
+            if candidate.is_file():
+                return candidate
+        if parts:
+            try:
+                for found in self.root.rglob(parts[-1]):
+                    if found.is_file():
+                        return found.resolve()
+            except OSError:
+                pass
+        return (self.root / rel_path).resolve()
+
     def _serve_content(self, handler, send_body=True):
         encoded = handler.path[len("/dlna/content/"):]
         rel_path = _decode_id(unquote(encoded))
-        file_path = (self.root / rel_path).resolve()
+        file_path = self._resolve_rel(rel_path)
         try:
             in_root = file_path.is_relative_to(self.root)
         except (OSError, RuntimeError):
@@ -354,7 +376,7 @@ class DlnaMediaServer:
     def _serve_thumbnail(self, handler, send_body=True):
         encoded = handler.path[len("/dlna/thumbnail/"):]
         rel_path = _decode_id(unquote(encoded))
-        file_path = (self.root / rel_path).resolve()
+        file_path = self._resolve_rel(rel_path)
         try:
             in_root = file_path.is_relative_to(self.root)
         except (OSError, RuntimeError):
@@ -427,7 +449,7 @@ class DlnaMediaServer:
         elif action == "GetSortCapabilities":
             response_xml = _soap_envelope("GetSortCapabilitiesResponse", CD_TYPE, {"SortCaps": ""})
         elif action == "GetSystemUpdateID":
-            response_xml = _soap_envelope("GetSystemUpdateIDResponse", CD_TYPE, {"Id": "1"})
+            response_xml = _soap_envelope("GetSystemUpdateIDResponse", CD_TYPE, {"Id": str(self._update_id)})
         else:
             handler.send_error(500, "Azione non supportata")
             return
