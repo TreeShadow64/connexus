@@ -28,6 +28,10 @@ import webview
 from PIL import Image, ImageDraw
 
 import server
+from core import autostart, single_instance
+
+APP_ID = "Connexus-PC-Hub"
+BACKGROUND = "--background" in sys.argv          # avvio con Windows: solo icona nella tray, nessuna finestra
 
 DASHBOARD_URL = "http://127.0.0.1:8771/"
 
@@ -79,8 +83,13 @@ def quit_app():
 
 def run_tray():
     global tray_icon
+    def toggle_autostart(icon, item):
+        autostart.set_enabled(not autostart.is_enabled())
+
     menu = pystray.Menu(
         pystray.MenuItem("Apri dashboard", lambda: show_window(), default=True),
+        pystray.MenuItem("Avvia con Windows e resta attivo", toggle_autostart,
+                         checked=lambda item: autostart.is_enabled()),
         pystray.MenuItem("Esci", lambda: quit_app()),
     )
     tray_icon = pystray.Icon("connexus_pc_hub", make_tray_image(), "Connexus // PC Hub", menu)
@@ -95,6 +104,15 @@ def on_closing():
 
 
 if __name__ == "__main__":
+    # Una sola copia: un secondo avvio (doppio clic per sbaglio, avvio automatico + clic...) non apre
+    # un'altra app ne' un altro server (le porte sarebbero occupate): avvisa quella attiva, che si
+    # mostra, ed esce.
+    if not single_instance.acquire(APP_ID):
+        if not BACKGROUND:
+            single_instance.signal_existing(APP_ID)
+        sys.exit(0)
+    single_instance.watch(APP_ID, show_window)
+    threading.Thread(target=autostart.ensure, name="autostart", daemon=True).start()
     threading.Thread(target=run_server, daemon=True).start()
     threading.Thread(target=run_tray, daemon=True).start()
 
@@ -105,6 +123,7 @@ if __name__ == "__main__":
         height=800,
         background_color="#030608",
         min_size=(820, 600),
+        hidden=BACKGROUND,
     )
     window.events.closing += on_closing
     # Forzato esplicitamente: senza 'gui', pywebview a volte sceglie da solo
