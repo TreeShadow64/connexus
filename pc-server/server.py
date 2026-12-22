@@ -1335,7 +1335,7 @@ async def _authenticate(websocket, peer, timeout=10):
     except json.JSONDecodeError:
         data = {}
     if data.get("type") == "auth" and auth.is_valid(data.get("token")):
-        await websocket.send(json.dumps({"type": "auth_ok"}))
+        await websocket.send(json.dumps({"type": "auth_ok", "remote_ip": pairing.remote_ip()}))
         return True
     log.warning(f"Autenticazione fallita da {peer}")
     await websocket.send(json.dumps({"type": "auth_error", "message": "Token non valido"}))

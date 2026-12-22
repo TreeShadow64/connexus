@@ -58,7 +58,7 @@ object VpnController {
     fun connect(context: Context, name: String, configText: String, onDone: (String?) -> Unit) {
         Thread {
             val error = try {
-                val config = Config.parse(ByteArrayInputStream(configText.toByteArray()))
+                val config = Config.parse(ByteArrayInputStream(LanBypass.apply(configText).toByteArray()))
                 backend(context).setState(tunnel, Tunnel.State.UP, config)
                 activeName = name
                 null

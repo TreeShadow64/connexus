@@ -202,6 +202,12 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun vpnActive(): Boolean {
+        val manager = getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        return capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+    }
+
     private fun tryNextProfile() {
         if (attemptIndex >= profiles.size) {
             if (!discoveryDone) {
@@ -210,6 +216,10 @@ class MainActivity : AppCompatActivity() {
             }
             setConnStatus(false, "nessun pc raggiungibile")
             log("Nessuna delle ${profiles.size} connessioni salvate ha risposto.")
+            if (vpnActive()) {
+                binding.textPcAddress.text = "VPN accesa: spegnila o consenti la rete locale"
+                log("C'e' una VPN accesa: puo' impedire di raggiungere il PC di casa.")
+            }
             retryHandler.postDelayed(retryRunnable, 15000)
             return
         }
@@ -252,10 +262,11 @@ class MainActivity : AppCompatActivity() {
 
     /** Salva l'indirizzo con cui ha risposto il PC al posto di quello vecchio (stesso token). */
     private fun rememberAddress(connected: ConnectionProfile) {
+        if (isRemote(connected.ip)) return     // da fuori casa: l'indirizzo di casa salvato resta com'e'
         val saved = ConnectionProfiles.load(this)
         var changed = false
         val updated = saved.map {
-            if (it.token == connected.token && it.ip != connected.ip) {
+            if (it.token == connected.token && it.ip != connected.ip && !isRemote(it.ip)) {
                 changed = true
                 ConnectionProfile(it.name, connected.ip, it.token)
             } else {
@@ -267,6 +278,24 @@ class MainActivity : AppCompatActivity() {
             profiles = updated
             log("Indirizzo del PC aggiornato: " + connected.ip)
         }
+    }
+
+    /** Indirizzi Tailscale (100.64.0.0/10): valgono anche fuori casa. */
+    private fun isRemote(ip: String): Boolean {
+        val parts = ip.split(".")
+        return parts.size == 4 && parts[0] == "100" && (parts[1].toIntOrNull() ?: -1) in 64..127
+    }
+
+    /** Il PC comunica il suo indirizzo per fuori casa: lo tengo come seconda connessione. */
+    private fun rememberRemoteAddress(ip: String, token: String) {
+        if (!isRemote(ip)) return
+        val saved = ConnectionProfiles.load(this)
+        if (saved.any { it.token == token && it.ip == ip }) return
+        val updated = saved.filterNot { it.token == token && isRemote(it.ip) } +
+            ConnectionProfile("Fuori casa", ip, token)
+        ConnectionProfiles.save(this, updated)
+        profiles = updated
+        log("Salvato anche l'indirizzo per fuori casa (serve Tailscale acceso sul telefono)")
     }
 
     private fun handleServerMessage(text: String, profile: ConnectionProfile) {
@@ -281,6 +310,7 @@ class MainActivity : AppCompatActivity() {
                 setConnStatus(true, "connesso")
                 log("Connesso a ${profile.name}.")
                 rememberAddress(profile)
+                rememberRemoteAddress(json.optString("remote_ip"), profile.token)
                 webSocket?.send(JSONObject().put("type", "service_status").toString())
             }
             "auth_error" -> {

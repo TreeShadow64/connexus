@@ -39,6 +39,15 @@ def lan_ip():
     return candidates[0] if candidates else ""
 
 
+def remote_ip():
+    """Indirizzo Tailscale del PC (100.64.0.0/10), per raggiungerlo da fuori casa; "" se non c'e'."""
+    network = ipaddress.ip_network("100.64.0.0/10")
+    for ip in _candidates():
+        if ipaddress.ip_address(ip) in network:
+            return ip
+    return ""
+
+
 def payload():
     return "connexus://pair?" + urlencode({
         "ip": lan_ip(),
