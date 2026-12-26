@@ -33,6 +33,12 @@ _action_handler = None
 transfer_log = []
 
 
+def _valid_local_request(host, origin=None):
+    if str(host or "").lower() not in ("127.0.0.1:8771", "localhost:8771"):
+        return False
+    return origin is None or str(origin).lower() in ("http://127.0.0.1:8771", "http://localhost:8771")
+
+
 def _record_transfer(direction, filename, share_name, ok, error=None):
     transfer_log.append({
         "timestamp": time.time(),
@@ -78,7 +84,16 @@ def start(status_provider, action_handler):
             self.send_header("Cache-Control", "no-cache")
             super().end_headers()
 
+        def _local_origin_ok(self):
+            return _valid_local_request(self.headers.get("Host"), self.headers.get("Origin"))
+
+        def _reject_origin(self):
+            _send_json(self, {"ok": False, "error": "Origine non autorizzata"}, status=403)
+
         def do_GET(self):
+            if not self._local_origin_ok():
+                self._reject_origin()
+                return
             if self.path == "/status.json":
                 try:
                     status = _status_provider()
@@ -101,6 +116,9 @@ def start(status_provider, action_handler):
             super().do_GET()
 
         def do_POST(self):
+            if not self._local_origin_ok():
+                self._reject_origin()
+                return
             if self.path == "/action":
                 self._handle_action()
                 return

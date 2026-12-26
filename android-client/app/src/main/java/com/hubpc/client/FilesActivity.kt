@@ -83,6 +83,7 @@ class FilesActivity : AppCompatActivity() {
         wireCleaner()
 
         binding.buttonChooseFolder.setOnClickListener { pickFolder.launch(null) }
+        binding.buttonPrivateFolder.setOnClickListener { startActivity(Intent(this, PrivateFolderActivity::class.java)) }
         binding.buttonShareToggle.setOnClickListener {
             startActivity(Intent(this, FtpSettingsActivity::class.java).putExtra("ip", ip).putExtra("token", token))
         }

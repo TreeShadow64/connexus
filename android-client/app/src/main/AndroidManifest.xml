@@ -91,6 +91,11 @@
             android:screenOrientation="portrait" />
 
         <activity
+            android:name=".PrivateFolderActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".FtpSettingsActivity"
             android:exported="false"
             android:screenOrientation="portrait" />

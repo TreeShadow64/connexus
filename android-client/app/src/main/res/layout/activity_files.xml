@@ -135,6 +135,14 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <Button
+                    android:id="@+id/buttonPrivateFolder"
+                    style="@style/Widget.Hud.Button.Accent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:text="CARTELLA PRIVATA DEL PC" />
+
                 <!-- .fz-quickbar: condivisione FTP del telefono -->
                 <LinearLayout
                     style="@style/HudPanelRaised"

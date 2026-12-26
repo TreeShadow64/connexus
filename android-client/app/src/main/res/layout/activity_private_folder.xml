@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+    <com.hubpc.client.ui.HudTopBar android:id="@+id/topBar" android:layout_width="match_parent" android:layout_height="wrap_content" app:hudMode="section" app:hudSubtitle="CARTELLA PRIVATA" app:hudTitle="File &amp; Rete" />
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+            <TextView android:id="@+id/textPrivateStatus" style="@style/Text.Hud.Status" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Inquadra il codice mostrato sul PC per collegare la cartella privata." android:textAllCaps="false" />
+            <Button android:id="@+id/buttonScanPrivate" style="@style/Widget.Hud.Button.Accent" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="INQUADRA IL CODICE DEL PC" />
+            <LinearLayout android:id="@+id/privateConnectedPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+                <TextView android:id="@+id/textPrivatePath" style="@style/Text.Hud.Value" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="/" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <Button android:id="@+id/buttonPrivateRefresh" style="@style/Widget.Hud.Button.Accent" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="AGGIORNA" />
+                    <Button android:id="@+id/buttonPrivateUpload" style="@style/Widget.Hud.Button.Accent" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="CARICA UN FILE" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/layoutPrivateEntries" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                <Button android:id="@+id/buttonPrivateUnpair" style="@style/Widget.Hud.Button.Danger" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="SCOLLEGA" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

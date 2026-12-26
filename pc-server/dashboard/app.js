@@ -629,12 +629,79 @@ function showReteSubview(name) {
     });
     document.getElementById("subview-attivita").hidden = name !== "attivita";
     document.getElementById("subview-filezilla").hidden = name !== "filezilla";
+    document.getElementById("subview-privata").hidden = name !== "privata";
     if (name === "attivita") loadTransferLog();
     if (name === "filezilla") {
         fzRefreshShares();
         if (lastStatus) updatePcShareUI(lastStatus);
         if (document.getElementById("fzLocalEntries").children.length === 0) fzLoadLocal();
     }
+    if (name === "privata") privateRefreshStatus();
+}
+
+let privatePairTimer = null;
+let privatePairPoll = null;
+async function privateRefreshStatus() {
+    const s = await runAction("private_status");
+    if (!s.ok) return;
+    document.getElementById("privateFolderLabel").textContent = s.folder || "nessuna";
+    document.getElementById("privatePhoneLabel").textContent = s.paired ? `Telefono abbinato: ${s.phone_name || "Telefono"}` : "Telefono non abbinato";
+    return s;
+}
+async function privateClearFolder() {
+    if (!await hudConfirm("Togliere la cartella privata?")) return;
+    const r = await runAction("private_clear_folder");
+    document.getElementById("privateStatusMessage").textContent = r.error || "";
+    privateRefreshStatus();
+}
+async function privateUnpairPhone() {
+    if (!await hudConfirm("Scollegare il telefono abbinato?")) return;
+    const r = await runAction("private_unpair");
+    document.getElementById("privateStatusMessage").textContent = r.error || "";
+    privateRefreshStatus();
+}
+async function privatePairPhone() {
+    const before = await runAction("private_status");
+    const r = await runAction("private_pair_qr");
+    if (!r.ok) { await hudAlert(r.error || "Codice QR non disponibile"); return; }
+    const backdrop = document.createElement("div"); backdrop.className = "hud-dialog-backdrop";
+    const box = document.createElement("div"); box.className = "hud-dialog"; box.style.width = "min(380px, 90vw)";
+    const title = document.createElement("div"); title.className = "hud-dialog-message"; title.textContent = "Inquadra il codice con il telefono";
+    const qr = document.createElement("div"); qr.style.cssText = "background:#fff;padding:6px;margin:6px auto 12px;width:max-content;max-width:100%;"; qr.innerHTML = r.svg;
+    const svg = qr.querySelector("svg"); if (svg) { svg.style.width = "240px"; svg.style.height = "240px"; }
+    const note = document.createElement("div"); note.className = "hud-mono"; note.textContent = "La finestra si chiude tra 120 secondi o quando il telefono si abbina.";
+    const actions = document.createElement("div"); actions.className = "hud-dialog-actions";
+    const close = document.createElement("button"); close.className = "hud-button"; close.textContent = "CHIUDI";
+    const dismiss = () => { clearTimeout(privatePairTimer); clearInterval(privatePairPoll); backdrop.remove(); };
+    close.addEventListener("click", dismiss); actions.appendChild(close); box.append(title, qr, note, actions); backdrop.appendChild(box); document.body.appendChild(backdrop);
+    privatePairTimer = setTimeout(dismiss, 120000);
+    privatePairPoll = setInterval(async () => { const s = await privateRefreshStatus(); if (s && s.pair_generation > (before.pair_generation || 0)) dismiss(); }, 1000);
+}
+function privateChooseFolder() {
+    let path = "";
+    const backdrop = document.createElement("div"); backdrop.className = "hud-dialog-backdrop";
+    const box = document.createElement("div"); box.className = "hud-dialog"; box.style.width = "min(700px, 94vw)";
+    const title = document.createElement("div"); title.className = "hud-dialog-message";
+    const listing = document.createElement("div"); listing.style.cssText = "max-height:50vh;overflow:auto;margin:12px 0;";
+    const actions = document.createElement("div"); actions.className = "hud-dialog-actions";
+    const up = document.createElement("button"); up.className = "hud-button"; up.textContent = "SU";
+    const cancel = document.createElement("button"); cancel.className = "hud-button"; cancel.textContent = "ANNULLA";
+    const use = document.createElement("button"); use.className = "hud-button"; use.textContent = "USA QUESTA CARTELLA";
+    const close = () => backdrop.remove(); cancel.onclick = close;
+    const parentPath = value => { if (!value || /^[A-Za-z]:[\\/]*$/.test(value)) return ""; const p = value.replace(/[\\/]+$/, ""); const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/")); return i <= 1 && /^[A-Za-z]:/.test(p) ? p.slice(0, 3) : (i < 0 ? "" : p.slice(0, i + 1)); };
+    async function load() {
+        title.textContent = path || "Unità disco"; listing.replaceChildren();
+        const res = await fetch(`/local/list?path=${encodeURIComponent(path)}`); const data = await res.json();
+        if (!data.ok) { const msg = document.createElement("div"); msg.textContent = data.error || "Errore"; listing.appendChild(msg); return; }
+        for (const entry of data.entries) {
+            if (!entry.is_dir) continue;
+            const button = document.createElement("button"); button.className = "hud-button"; button.style.cssText = "display:block;width:100%;text-align:left;margin:3px 0;";
+            button.textContent = entry.name; button.addEventListener("click", () => { path = path ? path.replace(/[\\/]+$/, "") + "\\" + entry.name : entry.name; load(); }); listing.appendChild(button);
+        }
+    }
+    up.onclick = () => { path = parentPath(path); load(); };
+    use.onclick = async () => { const result = await runAction("private_set_folder", { folder: path }); if (!result.ok) { await hudAlert(result.error || "Cartella non valida"); return; } close(); privateRefreshStatus(); };
+    actions.append(up, cancel, use); box.append(title, listing, actions); backdrop.appendChild(box); document.body.appendChild(backdrop); load();
 }
 
 function formatBytes(bytes) {

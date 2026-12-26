@@ -36,6 +36,7 @@ from casting import dlna_server
 from files import file_browser
 from cloud import firebase_relay
 from files import ftp_server
+from files import private_folder
 from remote_input import service_client
 from core import wol
 from remote_input import mouse_guard
@@ -132,6 +133,20 @@ PC_SHARE_KEY = "__pc_share__"
 
 pc_ftp_server = None
 dlna_media_server = None
+private_folder_server = None
+
+
+def _paths_overlap(first, second):
+    try:
+        a, b = Path(first).resolve(), Path(second).resolve()
+        return a == b or a in b.parents or b in a.parents
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _private_overlap(folder):
+    current = private_folder_server.status()["folder"] if private_folder_server else ""
+    return bool(current and _paths_overlap(folder, current))
 
 # Stato della webcam UVC visto dalla dashboard PC: e' l'unico dei tre stream
 # (schermo/projector/virtualcam) il cui oggetto vive per la durata di una
@@ -858,6 +873,8 @@ def start_pc_share(folder, password, read_only):
     folder_path = Path(folder)
     if not folder_path.is_dir():
         return {"ok": False, "error": f"Cartella non trovata: {folder}"}
+    if _private_overlap(folder_path):
+        return {"ok": False, "error": "La cartella si sovrappone alla cartella privata"}
 
     if pc_ftp_server is not None:
         pc_ftp_server.stop()
@@ -900,6 +917,8 @@ def start_tv_share(folder):
     folder_path = Path(folder)
     if not folder_path.is_dir():
         return {"ok": False, "error": f"Cartella non trovata: {folder}"}
+    if _private_overlap(folder_path):
+        return {"ok": False, "error": "La cartella si sovrappone alla cartella privata"}
 
     if dlna_media_server is not None:
         dlna_media_server.stop()
@@ -1951,6 +1970,30 @@ def handle_dashboard_action(action, payload):
     if action == "stop_projector":
         projector_viewer.stop()
         return {"ok": True}
+    if action.startswith("private_") and private_folder_server is None:
+        return {"ok": False, "error": "Cartella privata non disponibile: guarda connexus.log"}
+    if action == "private_status":
+        return private_folder_server.status()
+    if action == "private_set_folder":
+        folder = payload.get("folder", "")
+        if not Path(folder).is_dir(): return {"ok": False, "error": "La cartella scelta non esiste"}
+        if private_folder_server:
+            for label, share in (("TV", dlna_media_server), ("FTP del PC", pc_ftp_server)):
+                if share is not None and share.is_active and _paths_overlap(folder, share.root):
+                    return {"ok": False, "error": f"La cartella si sovrappone alla condivisione {label} attiva"}
+        try:
+            private_folder_server.set_folder(folder)
+            return {"ok": True}
+        except ValueError as e: return {"ok": False, "error": str(e)}
+    if action == "private_clear_folder":
+        private_folder_server.clear_folder()
+        return {"ok": True}
+    if action == "private_unpair":
+        private_folder_server.unpair()
+        return {"ok": True}
+    if action == "private_pair_qr":
+        try: return {"ok": True, "svg": private_folder_server.open_pairing(), "seconds": 120}
+        except Exception as e: return {"ok": False, "error": f"Codice QR non disponibile: {e}"}
     if action == "set_remote_screen_blocked":
         return {"ok": True, "blocked": set_remote_screen_blocked(payload.get("enabled"))}
     if action == "set_remote_webcam_blocked":
@@ -2049,7 +2092,7 @@ def handle_dashboard_action(action, payload):
 
 
 async def main():
-    global _main_loop
+    global _main_loop, private_folder_server
     _main_loop = asyncio.get_running_loop()
     await asyncio.to_thread(audio_route_module.route.restore_leftover)
     print("=" * 60, flush=True)
@@ -2057,6 +2100,12 @@ async def main():
     print(f"  {auth.TOKEN}", flush=True)
     print("=" * 60, flush=True)
     start_media_http_server()
+    try:
+        private_folder_server = private_folder.PrivateFolder()
+        private_folder_server.start()
+        log.info(f"Cartella privata in ascolto su 0.0.0.0:{private_folder_server.port}")
+    except Exception as e:
+        log.warning(f"Server cartella privata non avviato: {e}")
     dashboard_server.start(status_provider=collect_dashboard_status, action_handler=handle_dashboard_action)
     discovery.start()
     firebase_relay.start()

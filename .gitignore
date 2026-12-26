@@ -56,3 +56,10 @@ connexus.log*
 
 # Ultime cartelle scelte nella dashboard
 ui_state.json
+
+# compiti e report della delega
+.orchestra/
+# cartella privata: chiavi e scelta dell utente
+private_folder.json
+private_cert.pem
+private_key.pem
