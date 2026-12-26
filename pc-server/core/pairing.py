@@ -60,4 +60,4 @@ def qr_svg():
     """SVG inline del codice (scuro su bianco, con margine: serve per essere letto)."""
     import segno
     return segno.make(payload(), error="m").svg_inline(
-        scale=6, border=3, dark="#000000", light="#ffffff")
+        scale=6, border=3, dark="#000000", light="#ffffff", omitsize=True)

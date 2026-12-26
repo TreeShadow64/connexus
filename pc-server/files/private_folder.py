@@ -15,6 +15,9 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+
 from core.paths import app_dir
 
 log = logging.getLogger("hub-server")
@@ -85,7 +88,7 @@ class PrivateFolder:
     def fingerprint(self):
         from cryptography import x509
         cert = x509.load_pem_x509_certificate(self.cert_path.read_bytes())
-        return hashlib.sha256(cert.public_bytes(__import__("cryptography").hazmat.primitives.serialization.Encoding.DER)).hexdigest()
+        return hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
 
     def open_pairing(self):
         with self.lock:
@@ -100,7 +103,7 @@ class PrivateFolder:
             params = "&".join("h=" + __import__("urllib.parse", fromlist=["quote"]).quote(h) for h in hosts)
             payload = f"connexus://private?{params}&p={self.port}&fp={self.fingerprint}&s={self.secret}"
             import segno
-            return segno.make(payload, error="m").svg_inline(scale=6, border=3, dark="#000000", light="#ffffff")
+            return segno.make(payload, error="m").svg_inline(scale=6, border=3, dark="#000000", light="#ffffff", omitsize=True)
 
     def set_folder(self, folder):
         path = Path(folder)
@@ -179,7 +182,7 @@ class PrivateFolder:
                     from cryptography import x509
                     der = base64.b64decode(data["cert"], validate=True)
                     cert = x509.load_der_x509_certificate(der)
-                    pem = cert.public_bytes(__import__("cryptography").hazmat.primitives.serialization.Encoding.PEM).decode()
+                    pem = cert.public_bytes(serialization.Encoding.PEM).decode()
                 except Exception: return owner._bad_pair(self)
                 with owner.lock:
                     valid = owner.secret and time.monotonic() < owner.deadline and hmac.compare_digest(str(data.get("secret", "")).encode(), owner.secret.encode())

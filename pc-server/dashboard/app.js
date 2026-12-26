@@ -668,7 +668,7 @@ async function privatePairPhone() {
     const box = document.createElement("div"); box.className = "hud-dialog"; box.style.width = "min(380px, 90vw)";
     const title = document.createElement("div"); title.className = "hud-dialog-message"; title.textContent = "Inquadra il codice con il telefono";
     const qr = document.createElement("div"); qr.style.cssText = "background:#fff;padding:6px;margin:6px auto 12px;width:max-content;max-width:100%;"; qr.innerHTML = r.svg;
-    const svg = qr.querySelector("svg"); if (svg) { svg.style.width = "240px"; svg.style.height = "240px"; }
+    const svg = qr.querySelector("svg"); if (svg) { svg.style.display = "block"; svg.style.width = "320px"; svg.style.height = "320px"; }
     const note = document.createElement("div"); note.className = "hud-mono"; note.textContent = "La finestra si chiude tra 120 secondi o quando il telefono si abbina.";
     const actions = document.createElement("div"); actions.className = "hud-dialog-actions";
     const close = document.createElement("button"); close.className = "hud-button"; close.textContent = "CHIUDI";

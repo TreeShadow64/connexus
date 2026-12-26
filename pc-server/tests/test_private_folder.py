@@ -2,6 +2,8 @@ import base64
 import http.client
 import json
 import ssl
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -101,6 +103,19 @@ class PrivateFolderTests(unittest.TestCase):
         except (OSError, http.client.HTTPException):
             return  # rifiutato gia' durante il collegamento cifrato
         self.assertEqual(status, 403)
+
+    def test_il_codice_qr_si_ridimensiona_senza_tagli(self):
+        svg = self.app.open_pairing()
+        self.assertIn("viewBox=", svg)
+        self.assertNotRegex(svg.split(">", 1)[0], r'\swidth=')
+
+    def test_dopo_un_riavvio_il_codice_compare_ancora(self):
+        # processo nuovo con i certificati gia' esistenti, come alla seconda apertura del programma
+        code = ("import sys; from pathlib import Path; from files import private_folder as p; "
+                "p.app_dir = lambda: Path(sys.argv[1]); print(p.PrivateFolder(port=0).open_pairing()[:4])")
+        done = subprocess.run([sys.executable, "-c", code, str(self.base / "app")], capture_output=True, text=True,
+                              cwd=str(Path(__file__).resolve().parent.parent))
+        self.assertEqual(done.stdout.strip(), "<svg", done.stderr[-800:])
 
     def test_dashboard_host_origin(self):
         self.assertTrue(_valid_local_request("localhost:8771"))
