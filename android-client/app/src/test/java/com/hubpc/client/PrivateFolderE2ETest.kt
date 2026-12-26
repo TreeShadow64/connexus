@@ -37,6 +37,9 @@ class PrivateFolderE2ETest {
         val entries = client.list("")
         assertTrue(entries.any { it.name == "ciao.txt" && !it.directory })
         assertTrue(entries.any { it.name == "foto" && it.directory })
+        val preview = client.thumbnail("foto.png")!!
+        assertEquals(0xFF.toByte(), preview[0]); assertEquals(0xD8.toByte(), preview[1])
+        assertNull(client.thumbnail("ciao.txt"))
         val downloaded = ByteArrayOutputStream()
         client.download("ciao.txt", downloaded)
         assertEquals("ciao dal PC", downloaded.toString("UTF-8"))

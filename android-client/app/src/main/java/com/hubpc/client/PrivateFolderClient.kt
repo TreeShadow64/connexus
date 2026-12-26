@@ -95,6 +95,20 @@ class PrivateFolderClient(
         } finally { staged.delete() }
     }
 
+    /** Miniatura JPEG, o null se il PC non ha un'anteprima di quel file. */
+    fun thumbnail(path: String, size: Int = 256): ByteArray? {
+        val host = selectedHost ?: reachableHost("GET", "thumb", path)   // niente sonda per ogni miniatura
+        val url = HttpUrl.Builder().scheme("https").host(host).port(port).addPathSegment("thumb")
+            .addQueryParameter("path", path).addQueryParameter("size", size.toString()).build()
+        http.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if (response.code == 404) return null
+            checkResponse(response)
+            val body = response.body ?: return null
+            if (body.contentLength() > 2 * 1024 * 1024) return null
+            return body.bytes()
+        }
+    }
+
     fun upload(path: String, input: InputStream, length: Long): String {
         require(length >= 0)
         val host = reachableHost("PUT", "file", path)

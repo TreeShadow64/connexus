@@ -636,7 +636,75 @@ function showReteSubview(name) {
         if (lastStatus) updatePcShareUI(lastStatus);
         if (document.getElementById("fzLocalEntries").children.length === 0) fzLoadLocal();
     }
-    if (name === "privata") privateRefreshStatus();
+    if (name === "privata") { privateRefreshStatus(); privateLoadGrid(); }
+}
+
+let privateGridFolder = "";
+const PRIVATE_IMAGE = /\.(jpe?g|png|gif|webp|bmp)$/i;
+const PRIVATE_VIDEO = /\.(mp4|mov|mkv|webm|avi|3gp|m4v)$/i;
+
+function privateThumbUrl(path, size) {
+    return `/private/thumb?path=${encodeURIComponent(path)}&size=${size}`;
+}
+
+function privateTile(label, icon, imagePath, onClick) {
+    const tile = document.createElement("button");
+    tile.className = "private-tile";
+    tile.title = label;
+    const picture = document.createElement("div");
+    picture.className = "private-picture";
+    picture.textContent = icon;
+    if (imagePath !== null) {
+        const img = document.createElement("img");
+        img.loading = "lazy";
+        img.alt = "";
+        img.onerror = () => img.remove();
+        img.src = privateThumbUrl(imagePath, 256);
+        picture.appendChild(img);
+    }
+    const name = document.createElement("div");
+    name.className = "private-name";
+    name.textContent = label;
+    tile.append(picture, name);
+    tile.addEventListener("click", onClick);
+    return tile;
+}
+
+function privatePreview(path) {
+    const veil = document.createElement("div");
+    veil.className = "private-veil";
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = privateThumbUrl(path, 1024);
+    veil.appendChild(img);
+    veil.addEventListener("click", () => veil.remove());
+    document.body.appendChild(veil);
+}
+
+async function privateLoadGrid() {
+    const grid = document.getElementById("privateGrid");
+    const folder = privateGridFolder;
+    let entries = [];
+    try {
+        const result = await (await fetch(`/private/list?path=${encodeURIComponent(folder)}`)).json();
+        if (result.ok) entries = result.entries;
+    } catch (e) { /* nessuna cartella scelta: griglia vuota */ }
+    if (folder !== privateGridFolder) return;     // nel frattempo si e' cambiata cartella
+    document.getElementById("privateGridPath").textContent = folder ? "/" + folder : "";
+    const tiles = [];
+    if (folder) tiles.push(privateTile(".. (su)", "↰", null, () => {
+        privateGridFolder = folder.split("/").slice(0, -1).join("/");
+        privateLoadGrid();
+    }));
+    for (const entry of entries) {
+        const path = folder ? `${folder}/${entry.name}` : entry.name;
+        const media = !entry.dir && (PRIVATE_IMAGE.test(entry.name) || PRIVATE_VIDEO.test(entry.name));
+        tiles.push(privateTile(entry.name, entry.dir ? "▤" : "▢", media ? path : null, () => {
+            if (entry.dir) { privateGridFolder = path; privateLoadGrid(); }
+            else if (media) privatePreview(path);
+        }));
+    }
+    grid.replaceChildren(...tiles);
 }
 
 let privatePairTimer = null;
@@ -653,6 +721,7 @@ async function privateClearFolder() {
     const r = await runAction("private_clear_folder");
     document.getElementById("privateStatusMessage").textContent = r.error || "";
     privateRefreshStatus();
+    privateGridFolder = ""; privateLoadGrid();
 }
 async function privateUnpairPhone() {
     if (!await hudConfirm("Scollegare il telefono abbinato?")) return;
@@ -700,7 +769,7 @@ function privateChooseFolder() {
         }
     }
     up.onclick = () => { path = parentPath(path); load(); };
-    use.onclick = async () => { const result = await runAction("private_set_folder", { folder: path }); if (!result.ok) { await hudAlert(result.error || "Cartella non valida"); return; } close(); privateRefreshStatus(); };
+    use.onclick = async () => { const result = await runAction("private_set_folder", { folder: path }); if (!result.ok) { await hudAlert(result.error || "Cartella non valida"); return; } close(); privateRefreshStatus(); privateGridFolder = ""; privateLoadGrid(); };
     actions.append(up, cancel, use); box.append(title, listing, actions); backdrop.appendChild(box); document.body.appendChild(backdrop); load();
 }
 

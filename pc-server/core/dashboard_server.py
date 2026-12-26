@@ -61,7 +61,7 @@ def _send_json(handler, obj, status=200):
     handler.wfile.write(body)
 
 
-def start(status_provider, action_handler):
+def start(status_provider, action_handler, private_provider=None):
     """status_provider: funzione sincrona senza argomenti che ritorna lo
     stato corrente. action_handler(action: str, payload: dict) -> dict:
     esegue un comando lanciato da un pulsante della dashboard (fermare uno
@@ -104,6 +104,9 @@ def start(status_provider, action_handler):
                     return
                 _send_json(self, status)
                 return
+            if self.path.startswith("/private/"):
+                self._private()
+                return
             if self.path.startswith("/ftp/list"):
                 self._ftp_list()
                 return
@@ -114,6 +117,36 @@ def start(status_provider, action_handler):
                 self._local_list()
                 return
             super().do_GET()
+
+        def _private(self):
+            """Elenco e miniature della cartella privata, per la sola pagina della dashboard: un <img> messo
+            in un sito qualsiasi non manda Origin, ma dichiara di venire da fuori con Sec-Fetch-Site."""
+            if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+                self._reject_origin()
+                return
+            url = urlparse(self.path)
+            query = parse_qs(url.query)
+            rel = query.get("path", [""])[0]
+            size = query.get("size", ["256"])[0]
+            status, kind, body = 404, "application/json", b'{"ok": false}'
+            try:
+                folder = private_provider() if private_provider else None
+                if folder is not None and url.path == "/private/list":
+                    status = 200
+                    body = json.dumps({"ok": True, "entries": folder.listing(rel)}).encode("utf-8")
+                elif folder is not None and url.path == "/private/thumb":
+                    data = folder.thumbnail(rel, int(size) if size.isdigit() else 256)
+                    if data:
+                        status, kind, body = 200, "image/jpeg", data
+            except (OSError, ValueError):
+                pass       # nessuna cartella scelta o percorso non valido
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Cache-Control", "no-store")
+            SimpleHTTPRequestHandler.end_headers(self)
+            self.wfile.write(body)
 
         def do_POST(self):
             if not self._local_origin_ok():

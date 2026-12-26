@@ -19,6 +19,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
 from core.paths import app_dir
+from files import thumbnails
 
 log = logging.getLogger("hub-server")
 PORT = 8775
@@ -203,15 +204,15 @@ class PrivateFolder:
                 except ValueError: return self.reply(400, {"ok": False, "error": "Percorso non valido"})
                 if not target.exists(): return self.reply(404, {"ok": False, "error": "Elemento non trovato"})
                 if parsed.path == "/list" and target.is_dir():
-                    entries = []
-                    for child in target.iterdir():
-                        try:
-                            resolved = child.resolve(); resolved.relative_to(Path(owner.state["folder"]).resolve())
-                            if owner._bad_name(child.name) or child.name.startswith(".private-upload-"): continue
-                            st = child.stat(); entries.append({"name": child.name, "dir": child.is_dir(), "size": st.st_size, "mtime": int(st.st_mtime)})
-                        except (OSError, ValueError): continue
-                    entries.sort(key=lambda e: (not e["dir"], e["name"].casefold()))
-                    return self.reply(200, {"ok": True, "entries": entries})
+                    return self.reply(200, {"ok": True, "entries": owner.listing(rel)})
+                if parsed.path == "/thumb" and target.is_file():
+                    size = query.get("size", ["256"])[0]
+                    data = thumbnails.thumbnail(target, int(size) if size.isdigit() else 256)
+                    if data is None: return self.reply(404, {"ok": False, "error": "Nessuna anteprima"})
+                    self.send_response(200); self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Content-Length", str(len(data))); self.end_headers()
+                    self.wfile.write(data)
+                    return
                 if parsed.path == "/file" and target.is_file():
                     size = target.stat().st_size
                     self.send_response(200); self.send_header("Content-Length", str(size)); self.end_headers()
@@ -272,6 +273,25 @@ class PrivateFolder:
     @staticmethod
     def _bad_name(name):
         return not name or name in (".", "..") or any(c in name for c in '<>:"/\\|?*\x00') or name.rstrip(" .") != name or name.split(".", 1)[0].upper() in _RESERVED
+
+    def listing(self, rel=""):
+        """Contenuto di una sottocartella (cartelle prima), senza le voci che puntano fuori."""
+        target = self._resolve(rel)
+        root = Path(self.state["folder"]).resolve()
+        entries = []
+        for child in target.iterdir():
+            try:
+                child.resolve().relative_to(root)
+                if self._bad_name(child.name) or child.name.startswith(".private-upload-"): continue
+                st = child.stat()
+                entries.append({"name": child.name, "dir": child.is_dir(), "size": st.st_size, "mtime": int(st.st_mtime)})
+            except (OSError, ValueError): continue
+        entries.sort(key=lambda e: (not e["dir"], e["name"].casefold()))
+        return entries
+
+    def thumbnail(self, rel, size=256):
+        target = self._resolve(rel)
+        return thumbnails.thumbnail(target, size) if target.is_file() else None
 
     def _resolve(self, rel, allow_missing=False):
         root = Path(self.state["folder"])

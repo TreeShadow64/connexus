@@ -26,6 +26,8 @@ def main():
         root = Path(temp.name) / "shared"; root.mkdir()
         (root / "ciao.txt").write_text("ciao dal PC", encoding="utf-8")
         (root / "foto").mkdir()
+        from PIL import Image
+        Image.new("RGB", (640, 480), "green").save(root / "foto.png")
         # identita' e stato del server di prova restano nella cartella temporanea
         private_folder.app_dir = lambda: Path(temp.name) / "app"
         server = PrivateFolder(port=0)

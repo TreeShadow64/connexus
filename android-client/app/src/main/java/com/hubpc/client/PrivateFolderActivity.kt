@@ -1,15 +1,26 @@
 package com.hubpc.client
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.util.LruCache
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import com.hubpc.client.databinding.ActivityPrivateFolderBinding
 import com.hubpc.client.ui.Hud
 import java.io.File
@@ -27,6 +38,13 @@ class PrivateFolderActivity : AppCompatActivity() {
     private var pendingDownload: String? = null
     private var pendingOpen = false
     private var config: PrivateFolderClient.Companion.Pairing? = null
+
+    // Anteprime: in coda a parte (non bloccano apri/salva/carica) e solo in memoria, mai sul telefono.
+    private val previews = Executors.newFixedThreadPool(2)
+    @Volatile private var generation = 0
+    private val bitmaps = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
 
     private val scanner = registerForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { result ->
         val pairing = PrivateFolderClient.parseQr(result.contents) ?: run {
@@ -70,7 +88,7 @@ class PrivateFolderActivity : AppCompatActivity() {
         } else renderUnpaired()
     }
 
-    override fun onDestroy() { alive = false; worker.shutdownNow(); super.onDestroy() }
+    override fun onDestroy() { alive = false; generation++; worker.shutdownNow(); previews.shutdownNow(); super.onDestroy() }
 
     private fun pair(pairing: PrivateFolderClient.Companion.Pairing) {
         runWork("Abbinamento al PC...") {
@@ -96,23 +114,93 @@ class PrivateFolderActivity : AppCompatActivity() {
     private fun refresh() {
         if (config == null) return
         runWork("Aggiornamento elenco...") {
-            val entries = client().list(folderPath)
+            val connection = client()
+            val entries = connection.list(folderPath)
             runOnUiThread {
                 binding.textPrivatePath.text = "/" + folderPath
                 binding.layoutPrivateEntries.removeAllViews()
+                val shown = ++generation
                 if (folderPath.isNotEmpty()) binding.layoutPrivateEntries.addView(Hud.entryRow(this, "..", true) { folderPath = folderPath.substringBeforeLast('/', ""); refresh() })
                 entries.sortedWith(compareBy({ !it.directory }, { it.name.lowercase() })).forEach { entry ->
-                    binding.layoutPrivateEntries.addView(Hud.entryRow(this, entry.name, entry.directory, if (entry.directory) "cartella" else formatSize(entry.size)) {
-                        if (entry.directory) { folderPath = listOf(folderPath, entry.name).filter { it.isNotEmpty() }.joinToString("/"); refresh() }
-                        else AlertDialog.Builder(this).setTitle(entry.name).setItems(arrayOf("APRI", "SALVA SUL TELEFONO")) { _, which ->
-                            val path = listOf(folderPath, entry.name).filter { it.isNotEmpty() }.joinToString("/")
-                            if (which == 0) { pendingOpen = true; download(path) }
-                            else { pendingDownload = path; chooseSave.launch(entry.name) }
-                        }.show()
-                    })
+                    val path = listOf(folderPath, entry.name).filter { it.isNotEmpty() }.joinToString("/")
+                    val (row, picture, sign) = entryRow(entry) {
+                        if (entry.directory) { folderPath = path; refresh() } else askFileAction(entry.name, path)
+                    }
+                    binding.layoutPrivateEntries.addView(row)
+                    if (!entry.directory && entry.name.substringAfterLast('.', "").lowercase() in PREVIEWABLE) {
+                        loadPreview(connection, path, "$path|${entry.size}|${entry.modified}", shown, picture, sign)
+                    }
                 }
                 busy = false
                 binding.textPrivateStatus.text = "Collegato al PC."
+            }
+        }
+    }
+
+    private fun askFileAction(name: String, path: String) {
+        AlertDialog.Builder(this).setTitle(name).setItems(arrayOf("APRI", "SALVA SUL TELEFONO")) { _, which ->
+            if (which == 0) { pendingOpen = true; download(path) }
+            else { pendingDownload = path; chooseSave.launch(name) }
+        }.show()
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    /** Riga come quelle di Hud.entryRow, con lo spazio per la miniatura a sinistra. */
+    private fun entryRow(entry: PrivateFolderClient.Entry, onClick: () -> Unit): Triple<View, ImageView, TextView> {
+        val mono = ResourcesCompat.getFont(this, R.font.share_tech_mono) ?: Typeface.MONOSPACE
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(6), dp(4), dp(6))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        val sign = TextView(this).apply {
+            text = if (entry.directory) "▸" else "▢"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(getColor(if (entry.directory) R.color.cyan_glow else R.color.text_dim))
+        }
+        val picture = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        row.addView(FrameLayout(this).apply {
+            addView(sign, FrameLayout.LayoutParams(dp(56), dp(56)))
+            addView(picture, FrameLayout.LayoutParams(dp(56), dp(56)))
+        })
+        row.addView(TextView(this).apply {
+            text = entry.name
+            typeface = mono
+            textSize = 12f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            setTextColor(getColor(if (entry.directory) R.color.cyan_glow else R.color.hud_white))
+            setPadding(dp(10), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        row.addView(TextView(this).apply {
+            text = if (entry.directory) "›" else formatSize(entry.size)
+            typeface = mono
+            textSize = 10f
+            setTextColor(getColor(R.color.text_dim))
+            setPadding(dp(10), 0, 0, 0)
+        })
+        return Triple(row, picture, sign)
+    }
+
+    private fun loadPreview(connection: PrivateFolderClient, path: String, key: String, shown: Int,
+                            picture: ImageView, sign: TextView) {
+        bitmaps.get(key)?.let { picture.setImageBitmap(it); sign.visibility = View.INVISIBLE; return }
+        previews.execute {
+            if (shown != generation) return@execute          // cartella cambiata: lavoro non piu' utile
+            val bitmap = try {
+                connection.thumbnail(path)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            } catch (e: Exception) { null } ?: return@execute
+            runOnUiThread {
+                if (alive && shown == generation) {
+                    bitmaps.put(key, bitmap)
+                    picture.setImageBitmap(bitmap)
+                    sign.visibility = View.INVISIBLE
+                }
             }
         }
     }
@@ -199,7 +287,7 @@ class PrivateFolderActivity : AppCompatActivity() {
             .setPositiveButton("Scollega") { _, _ ->
                 PrivateFolderKeys.delete()
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().clear().apply()
-                config = null; folderPath = ""; renderUnpaired()
+                config = null; folderPath = ""; generation++; bitmaps.evictAll(); renderUnpaired()
             }.setNegativeButton("Annulla", null).show()
     }
 
@@ -207,5 +295,9 @@ class PrivateFolderActivity : AppCompatActivity() {
     private fun setStatus(text: String) { runOnUiThread { if (alive) binding.textPrivateStatus.text = text } }
     private fun formatSize(bytes: Long): String = when { bytes < 1024 -> "$bytes B"; bytes < 1024 * 1024 -> "${bytes / 1024} KB"; else -> "${bytes / (1024 * 1024)} MB" }
 
-    companion object { private const val PREFS = "private_folder" }
+    companion object {
+        private const val PREFS = "private_folder"
+        private val PREVIEWABLE = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp",
+            "mp4", "mov", "mkv", "webm", "avi", "3gp", "m4v")
+    }
 }

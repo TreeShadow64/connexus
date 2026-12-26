@@ -117,6 +117,59 @@ class PrivateFolderTests(unittest.TestCase):
                               cwd=str(Path(__file__).resolve().parent.parent))
         self.assertEqual(done.stdout.strip(), "<svg", done.stderr[-800:])
 
+    def test_miniature_di_foto_e_video(self):
+        import io
+        import av
+        from PIL import Image
+        Image.new("RGB", (800, 600), "red").save(self.shared / "foto.png")
+        with av.open(str(self.shared / "clip.mp4"), "w") as container:
+            stream = container.add_stream("mpeg4", rate=10)
+            stream.width, stream.height, stream.pix_fmt = 320, 240, "yuv420p"
+            for _ in range(30):
+                for packet in stream.encode(av.VideoFrame.from_image(Image.new("RGB", (320, 240), "blue"))):
+                    container.mux(packet)
+            for packet in stream.encode():
+                container.mux(packet)
+        (self.shared / "rotto.jpg").write_bytes(b"non sono una foto")
+        before = sorted(p.name for p in self.base.rglob("*"))
+        self.app.open_pairing(); self.pair(self.app.secret)
+        for name in ("foto.png", "clip.mp4"):
+            status, data = self.request("GET", f"/thumb?path={name}&size=256", cert=self.cert1)
+            self.assertEqual(status, 200, name)
+            self.assertLessEqual(max(Image.open(io.BytesIO(data)).size), 256)
+        big = self.request("GET", "/thumb?path=foto.png&size=99999", cert=self.cert1)[1]
+        self.assertLessEqual(max(Image.open(io.BytesIO(big)).size), 256)
+        for name, expected in (("ciao.txt", 404), ("rotto.jpg", 404), ("..%2Fsegreto.png", 400)):
+            self.assertEqual(self.request("GET", "/thumb?path=" + name, cert=self.cert1)[0], expected, name)
+        self.assertEqual(self.request("GET", "/thumb?path=foto.png")[0], 403)
+        after = [n for n in sorted(p.name for p in self.base.rglob("*"))
+                 if n not in ("client.pem", "key.pem", "private_folder.json")]
+        self.assertEqual(after, [n for n in before if n != "private_folder.json"])   # nessuna miniatura su disco
+
+    def test_la_dashboard_non_da_anteprime_ad_altri_siti(self):
+        from PIL import Image
+        from core import dashboard_server
+        Image.new("RGB", (50, 50), "red").save(self.shared / "foto.png")
+        with patch.object(dashboard_server, "DASHBOARD_PORT", 0), \
+                patch.object(dashboard_server, "_valid_local_request", return_value=True):
+            servers = []
+            original = dashboard_server.ThreadingHTTPServer
+            with patch.object(dashboard_server, "ThreadingHTTPServer",
+                              side_effect=lambda *a: servers.append(original(*a)) or servers[-1]):
+                dashboard_server.start(lambda: {}, lambda a, p: {}, private_provider=lambda: self.app)
+            try:
+                def get(path, site):
+                    conn = http.client.HTTPConnection("127.0.0.1", servers[0].server_address[1], timeout=4)
+                    conn.request("GET", path, headers={"Sec-Fetch-Site": site})
+                    response = conn.getresponse(); response.read(); conn.close()
+                    return response.status
+                self.assertEqual(get("/private/thumb?path=foto.png", "same-origin"), 200)
+                self.assertEqual(get("/private/list", "same-origin"), 200)
+                self.assertEqual(get("/private/thumb?path=foto.png", "cross-site"), 403)
+                self.assertEqual(get("/private/list", "same-site"), 403)
+            finally:
+                servers[0].shutdown(); servers[0].server_close()
+
     def test_dashboard_host_origin(self):
         self.assertTrue(_valid_local_request("localhost:8771"))
         self.assertTrue(_valid_local_request("127.0.0.1:8771", "http://localhost:8771"))

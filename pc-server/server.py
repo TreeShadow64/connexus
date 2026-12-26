@@ -2106,7 +2106,8 @@ async def main():
         log.info(f"Cartella privata in ascolto su 0.0.0.0:{private_folder_server.port}")
     except Exception as e:
         log.warning(f"Server cartella privata non avviato: {e}")
-    dashboard_server.start(status_provider=collect_dashboard_status, action_handler=handle_dashboard_action)
+    dashboard_server.start(status_provider=collect_dashboard_status, action_handler=handle_dashboard_action,
+                           private_provider=lambda: private_folder_server)
     discovery.start()
     firebase_relay.start()
     async with (
