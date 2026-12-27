@@ -170,6 +170,35 @@ class PrivateFolderTests(unittest.TestCase):
             finally:
                 servers[0].shutdown(); servers[0].server_close()
 
+    def test_pezzi_di_file_e_copertine_degli_album(self):
+        import io
+        from PIL import Image
+        (self.shared / "video.mp4").write_bytes(bytes(range(256)) * 40)
+        (self.shared / "album" / "dentro").mkdir(parents=True)
+        Image.new("RGB", (300, 300), "red").save(self.shared / "album" / "dentro" / "a.png")
+        (self.shared / "vuota").mkdir()
+        self.app.open_pairing(); self.pair(self.app.secret)
+        def get(path, rng=None):
+            import ssl as tls
+            certfile, keyfile = self.base / "client.pem", self.base / "key.pem"
+            certfile.write_bytes(self.cert1.public_bytes(serialization.Encoding.PEM))
+            keyfile.write_bytes(self.key1.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                        serialization.NoEncryption()))
+            ctx = tls._create_unverified_context(); ctx.load_cert_chain(certfile, keyfile)
+            conn = http.client.HTTPSConnection("127.0.0.1", self.app.port, context=ctx, timeout=4)
+            conn.request("GET", path, headers={"Range": rng} if rng else {})
+            res = conn.getresponse(); data = res.read(); conn.close()
+            return res.status, data, res.getheader("Content-Range")
+        whole = bytes(range(256)) * 40
+        self.assertEqual(get("/file?path=video.mp4"), (200, whole, None))
+        self.assertEqual(get("/file?path=video.mp4", "bytes=100-199"), (206, whole[100:200], "bytes 100-199/10240"))
+        self.assertEqual(get("/file?path=video.mp4", "bytes=10000-"), (206, whole[10000:], "bytes 10000-10239/10240"))
+        self.assertEqual(get("/file?path=video.mp4", "bytes=-16")[1], whole[-16:])
+        self.assertEqual(get("/file?path=video.mp4", "bytes=20000-")[0], 416)
+        status, data, _ = get("/thumb?path=album&size=256")
+        self.assertEqual(status, 200); self.assertEqual(Image.open(io.BytesIO(data)).size, (256, 256))
+        self.assertEqual(get("/thumb?path=vuota")[0], 404)
+
     def test_dashboard_host_origin(self):
         self.assertTrue(_valid_local_request("localhost:8771"))
         self.assertTrue(_valid_local_request("127.0.0.1:8771", "http://localhost:8771"))

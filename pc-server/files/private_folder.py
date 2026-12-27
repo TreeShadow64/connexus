@@ -6,6 +6,7 @@ import http.server
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import ssl
@@ -205,21 +206,46 @@ class PrivateFolder:
                 if not target.exists(): return self.reply(404, {"ok": False, "error": "Elemento non trovato"})
                 if parsed.path == "/list" and target.is_dir():
                     return self.reply(200, {"ok": True, "entries": owner.listing(rel)})
-                if parsed.path == "/thumb" and target.is_file():
+                if parsed.path == "/thumb":
                     size = query.get("size", ["256"])[0]
-                    data = thumbnails.thumbnail(target, int(size) if size.isdigit() else 256)
+                    data = owner.thumbnail(rel, int(size) if size.isdigit() else 256)
                     if data is None: return self.reply(404, {"ok": False, "error": "Nessuna anteprima"})
                     self.send_response(200); self.send_header("Content-Type", "image/jpeg")
                     self.send_header("Content-Length", str(len(data))); self.end_headers()
                     self.wfile.write(data)
                     return
                 if parsed.path == "/file" and target.is_file():
-                    size = target.stat().st_size
-                    self.send_response(200); self.send_header("Content-Length", str(size)); self.end_headers()
-                    with target.open("rb") as f:
-                        while block := f.read(65536): self.wfile.write(block)
-                    return
+                    return self.send_file(target)
                 self.reply(404, {"ok": False, "error": "Elemento non trovato"})
+            def send_file(self, target):
+                """File intero o un pezzo (Range): senza i pezzi un video non si puo' scorrere."""
+                size = target.stat().st_size
+                start, end, status = 0, size - 1, 200
+                wanted = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+                if wanted and (wanted[1] or wanted[2]):
+                    status = 206
+                    if wanted[1]:
+                        start = int(wanted[1])
+                        if wanted[2]: end = min(int(wanted[2]), size - 1)
+                    else:
+                        start = max(0, size - int(wanted[2]))
+                    if start > end or start >= size:
+                        self.send_response(416); self.send_header("Content-Range", f"bytes */{size}")
+                        self.send_header("Content-Length", "0"); self.end_headers()
+                        return
+                self.send_response(status)
+                self.send_header("Accept-Ranges", "bytes")
+                if status == 206: self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.send_header("Content-Length", str(end - start + 1)); self.end_headers()
+                self.connection.settimeout(600)     # un video in pausa smette di leggere per un bel po'
+                try:
+                    with target.open("rb") as f:
+                        f.seek(start)
+                        left = end - start + 1
+                        while left > 0 and (block := f.read(min(65536, left))):
+                            self.wfile.write(block); left -= len(block)
+                finally:
+                    self.connection.settimeout(30)
             def do_PUT(self):
                 if not self.authorized(): self.close_connection = True; return self.denied()
                 length = self.headers.get("Content-Length")
@@ -290,8 +316,32 @@ class PrivateFolder:
         return entries
 
     def thumbnail(self, rel, size=256):
+        """Miniatura di un file; per una cartella la copertina dell'album (la foto o il video piu' recente)."""
         target = self._resolve(rel)
-        return thumbnails.thumbnail(target, size) if target.is_file() else None
+        if target.is_dir():
+            target = self._cover(target, 2)
+        return thumbnails.thumbnail(target, size) if target and target.is_file() else None
+
+    def _cover(self, folder, depth):
+        root = Path(self.state["folder"]).resolve()
+        media, subfolders = [], []
+        try:
+            for child in folder.iterdir():
+                try:
+                    child.resolve().relative_to(root)
+                    if self._bad_name(child.name): continue
+                    if child.is_dir(): subfolders.append(child)
+                    elif child.suffix.lower() in thumbnails.IMAGES | thumbnails.VIDEOS:
+                        media.append((child.stat().st_mtime, child))
+                except (OSError, ValueError): continue
+        except OSError:
+            return None
+        if media:
+            return max(media, key=lambda item: item[0])[1]
+        if depth:
+            for child in sorted(subfolders)[:8]:
+                if found := self._cover(child, depth - 1): return found
+        return None
 
     def _resolve(self, rel, allow_missing=False):
         root = Path(self.state["folder"])

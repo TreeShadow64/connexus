@@ -102,6 +102,13 @@ dependencies {
     // piu' con "Cannot access class ListenableFuture".
     implementation("com.google.guava:guava:32.1.3-android")
 
+    // Cartella privata: griglia, scorrimento tra foto e video riprodotti direttamente dal PC.
+    implementation("androidx.recyclerview:recyclerview:1.3.2")
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.4.1")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

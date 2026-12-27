@@ -699,7 +699,7 @@ async function privateLoadGrid() {
     for (const entry of entries) {
         const path = folder ? `${folder}/${entry.name}` : entry.name;
         const media = !entry.dir && (PRIVATE_IMAGE.test(entry.name) || PRIVATE_VIDEO.test(entry.name));
-        tiles.push(privateTile(entry.name, entry.dir ? "▤" : "▢", media ? path : null, () => {
+        tiles.push(privateTile(entry.name, entry.dir ? "▤" : "▢", media || entry.dir ? path : null, () => {
             if (entry.dir) { privateGridFolder = path; privateLoadGrid(); }
             else if (media) privatePreview(path);
         }));

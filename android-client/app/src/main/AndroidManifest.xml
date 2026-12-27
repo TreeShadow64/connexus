@@ -96,6 +96,11 @@
             android:screenOrientation="portrait" />
 
         <activity
+            android:name=".PrivateViewerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
+
+        <activity
             android:name=".FtpSettingsActivity"
             android:exported="false"
             android:screenOrientation="portrait" />

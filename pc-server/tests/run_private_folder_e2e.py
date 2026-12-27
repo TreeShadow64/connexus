@@ -28,6 +28,7 @@ def main():
         (root / "foto").mkdir()
         from PIL import Image
         Image.new("RGB", (640, 480), "green").save(root / "foto.png")
+        Image.new("RGB", (64, 64), "blue").save(root / "foto" / "copertina.png")
         # identita' e stato del server di prova restano nella cartella temporanea
         private_folder.app_dir = lambda: Path(temp.name) / "app"
         server = PrivateFolder(port=0)

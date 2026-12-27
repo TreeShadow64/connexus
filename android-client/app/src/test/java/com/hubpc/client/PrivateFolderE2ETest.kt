@@ -40,6 +40,11 @@ class PrivateFolderE2ETest {
         val preview = client.thumbnail("foto.png")!!
         assertEquals(0xFF.toByte(), preview[0]); assertEquals(0xD8.toByte(), preview[1])
         assertNull(client.thumbnail("ciao.txt"))
+        // galleria: foto in memoria, copertina dell'album e pezzi di file come li chiede il lettore video
+        assertArrayEquals("ciao dal PC".toByteArray(), client.bytes("ciao.txt"))
+        assertNotNull(client.thumbnail("foto"))
+        client.httpClient.newCall(okhttp3.Request.Builder().url(client.url("ciao.txt")).header("Range", "bytes=5-7").build())
+            .execute().use { assertEquals(206, it.code); assertEquals("dal", it.body!!.string()) }
         val downloaded = ByteArrayOutputStream()
         client.download("ciao.txt", downloaded)
         assertEquals("ciao dal PC", downloaded.toString("UTF-8"))

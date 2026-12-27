@@ -109,6 +109,26 @@ class PrivateFolderClient(
         }
     }
 
+    /** Lo stesso client (certificato e impronta) per il lettore video. */
+    val httpClient: OkHttpClient get() = http
+
+    fun url(path: String): String {
+        val host = selectedHost ?: reachableHost("GET", "file", path)
+        return HttpUrl.Builder().scheme("https").host(host).port(port).addPathSegment("file")
+            .addQueryParameter("path", path).build().toString()
+    }
+
+    /** Un file intero in memoria, senza passare dal disco. */
+    fun bytes(path: String, max: Long = 40L * 1024 * 1024): ByteArray {
+        http.newCall(Request.Builder().url(url(path)).build()).execute().use { response ->
+            checkResponse(response)
+            val body = response.body ?: throw java.io.IOException("Risposta del file vuota")
+            val expected = body.contentLength()
+            if (expected < 0 || expected > max) throw java.io.IOException("File troppo grande da mostrare")
+            return body.bytes()          // OkHttp segnala da se' un file arrivato a meta'
+        }
+    }
+
     fun upload(path: String, input: InputStream, length: Long): String {
         require(length >= 0)
         val host = reachableHost("PUT", "file", path)
